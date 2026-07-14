@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/">
+        <file>image/backgroud.png</file>
+        <file>image/botton.png</file>
+        <file>image/t1.png</file>
+        <file>image/t2.png</file>
+        <file>image/R-C.png</file>
+        <file>image/button2.png</file>
+    </qresource>
+</RCC>

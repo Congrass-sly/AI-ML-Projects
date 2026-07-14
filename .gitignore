@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+venv/
+*.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# Temp files
+~$*.docx
+~$*.xlsx
+*.tmp
+
+# Build
+build/
+dist/
+*.pro.user
+
+# Arduino
+*.ino.bin
+*.ino.elf
+
+# Model files (too large)
+*.h5
+*.hdf5

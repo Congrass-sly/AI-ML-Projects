@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>环境监控仪表盘</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0f172a; color: #f1f5f9;
+      min-height: 100vh; padding: 20px;
+    }
+    h1 { text-align: center; margin-bottom: 20px; color: #38bdf8; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 16px; }
+    .card {
+      background: #1e293b; border-radius: 12px;
+      padding: 16px; text-align: center;
+      border: 1px solid #334155;
+    }
+    .card .val { font-size: 2.2rem; font-weight: bold; margin: 8px 0; }
+    .card .lbl { font-size: 0.8rem; color: #94a3b8; }
+    .row { display: flex; gap: 16px; flex-wrap: wrap; }
+    .panel { flex: 1; min-width: 300px; background: #1e293b; border-radius: 12px; padding: 16px; border: 1px solid #334155; }
+    .chart-wrap { position: relative; height: 300px; }
+
+    .grade {
+      display: inline-block; padding: 6px 20px;
+      border-radius: 20px; font-size: 1.4rem; font-weight: bold; margin-top: 5px;
+    }
+    .grade-safe    { background: #166534; color: #22c55e; }
+    .grade-warning { background: #713f12; color: #eab308; }
+    .grade-danger  { background: #7f1d1d; color: #ef4444; }
+
+    /* 烟雾进度条 */
+    .smoke-bar-wrap { background: #334155; border-radius: 6px; height: 20px; margin-top: 8px; overflow: hidden; }
+    .smoke-bar { height: 100%; border-radius: 6px; transition: width 0.5s; }
+    .smoke-safe    { background: #22c55e; }
+    .smoke-warning { background: #eab308; }
+    .smoke-danger  { background: #ef4444; }
+
+    .info { margin-top: 8px; padding: 10px; background: #0f172a; border-radius: 8px; font-size: 0.85rem; color: #cbd5e1; }
+    .refresh-text { text-align: center; margin-top: 8px; font-size: 0.75rem; color: #475569; }
+  </style>
+</head>
+<body>
+  <h1>🌡️ 环境监测 — MQ2 + DHT22</h1>
+
+  <!-- 数值卡片 -->
+  <div class="grid">
+    <div class="card">
+      <div class="lbl">温度</div>
+      <div class="val" id="temp" style="color:#f87171">--</div>
+      <div class="lbl">°C</div>
+    </div>
+    <div class="card">
+      <div class="lbl">湿度</div>
+      <div class="val" id="hum" style="color:#60a5fa">--</div>
+      <div class="lbl">%</div>
+    </div>
+    <div class="card">
+      <div class="lbl">烟雾浓度</div>
+      <div class="val" id="smoke">--</div>
+      <div class="smoke-bar-wrap">
+        <div id="smokeBar" class="smoke-bar smoke-safe" style="width:0%"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="lbl">烟雾电压</div>
+      <div class="val" id="volt" style="color:#a78bfa">--</div>
+      <div class="lbl">V</div>
+    </div>
+    <div class="card">
+      <div class="lbl">空气质量</div>
+      <div id="gradeBadge" class="grade grade-safe">--</div>
+      <div class="lbl" id="gradeRange">等待数据</div>
+    </div>
+  </div>
+
+  <!-- 判级理由 -->
+  <div class="info" id="reason">等待 ESP32 上传数据...</div>
+
+  <!-- 图表 -->
+  <div class="row">
+    <div class="panel">
+      <h3 style="color:#f87171;font-size:0.9rem;margin-bottom:8px;">📈 温度趋势</h3>
+      <div class="chart-wrap"><canvas id="chartTemp"></canvas></div>
+    </div>
+    <div class="panel">
+      <h3 style="color:#fbbf24;font-size:0.9rem;margin-bottom:8px;">📈 烟雾趋势</h3>
+      <div class="chart-wrap"><canvas id="chartSmoke"></canvas></div>
+    </div>
+  </div>
+
+  <div class="refresh-text">每 5 秒自动刷新 | <span id="time">--</span></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    // 颜色函数
+    function smokeColor(v) {
+      if (v > 3000) return {cls:'danger', emoji:'🔴'};
+      if (v > 2000) return {cls:'warning', emoji:'🟡'};
+      return {cls:'safe', emoji:'🟢'};
+    }
+
+    // 温度图表
+    const ctxT = document.getElementById('chartTemp').getContext('2d');
+    const chartTemp = new Chart(ctxT, {
+      type: 'line',
+      data: { labels: [], datasets: [
+        { label: '温度 °C', data: [], borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,0.1)', tension: 0.3, fill: true },
+        { label: '湿度 %', data: [], borderColor: '#60a5fa', backgroundColor: 'rgba(96,165,250,0.1)', tension: 0.3, fill: true, yAxisID: 'y1' },
+      ]},
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } },
+        scales: {
+          x: { ticks: { color: '#64748b', maxTicksLimit: 10, font: { size: 9 } } },
+          y:  { type: 'linear', position: 'left',  title: { display: true, text: '°C', color: '#f87171' }, ticks: { color: '#f87171', font: { size: 9 } } },
+          y1: { type: 'linear', position: 'right', title: { display: true, text: '%',   color: '#60a5fa' }, ticks: { color: '#60a5fa', font: { size: 9 } }, grid: { drawOnChartArea: false } },
+        }
+      }
+    });
+
+    // 烟雾图表
+    const ctxS = document.getElementById('chartSmoke').getContext('2d');
+    const chartSmoke = new Chart(ctxS, {
+      type: 'line',
+      data: { labels: [], datasets: [
+        { label: 'MQ2 ADC', data: [], borderColor: '#fbbf24', backgroundColor: 'rgba(251,191,36,0.1)', tension: 0.3, fill: true },
+      ]},
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { color: '#94a3b8', font: { size: 10 } } },
+          annotation: false,
+        },
+        scales: {
+          x: { ticks: { color: '#64748b', maxTicksLimit: 10, font: { size: 9 } } },
+          y: {
+            title: { display: true, text: 'ADC Raw', color: '#fbbf24' },
+            ticks: { color: '#fbbf24', font: { size: 9 } },
+            // 危险阈值线用 plugin 画
+          }
+        }
+      },
+      plugins: [{
+        id: 'thresholdLine',
+        afterDraw(chart) {
+          const y3000 = chart.scales.y.getPixelForValue(3000);
+          const y2000 = chart.scales.y.getPixelForValue(2000);
+          const ctx = chart.ctx;
+          const w = chart.width;
+
+          [+{v:3000,y:y3000,c:'#ef4444'},{v:2000,y:y2000,c:'#eab308'}].forEach(t => {
+            if (t.y < 0 || t.y > chart.height) return;
+            ctx.save();
+            ctx.beginPath();
+            ctx.setLineDash([5,5]);
+            ctx.strokeStyle = t.c;
+            ctx.lineWidth = 1;
+            ctx.moveTo(0, t.y);
+            ctx.lineTo(w, t.y);
+            ctx.stroke();
+            ctx.fillStyle = t.c;
+            ctx.font = '9px sans-serif';
+            ctx.fillText(t.v, 2, t.y - 2);
+            ctx.restore();
+          });
+        }
+      }]
+    });
+
+    async function refresh() {
+      try {
+        const res = await fetch('/api/data/latest?device_id=esp32c3_01');
+        const d = await res.json();
+        if (d.error) { document.getElementById('reason').textContent = d.message || '等待数据...'; return; }
+
+        // 卡片
+        document.getElementById('temp').textContent = d.temperature.toFixed(1);
+        document.getElementById('hum').textContent = d.humidity.toFixed(1);
+        document.getElementById('smoke').textContent = d.smoke_raw;
+        document.getElementById('volt').textContent = d.smoke_voltage.toFixed(2);
+
+        // 烟雾条
+        const pct = Math.min(100, Math.max(0, Math.round(d.smoke_raw / 4095 * 100)));
+        const bar = document.getElementById('smokeBar');
+        bar.style.width = pct + '%';
+        const sc = smokeColor(d.smoke_raw);
+        bar.className = 'smoke-bar smoke-' + sc.cls;
+
+        // 等级
+        const badge = document.getElementById('gradeBadge');
+        const labels = {safe:'🟢 优', warning:'🟡 警告', danger:'🔴 危险'};
+        badge.textContent = labels[d.grade] || d.grade;
+        badge.className = 'grade grade-' + d.grade;
+
+        // 阈值区间文字
+        const sr = d.smoke_raw;
+        let rangeText = sr < 1200 ? '正常范围' : sr < 2000 ? '轻度偏高' : sr < 3000 ? '明显偏高' : '严重超标';
+        document.getElementById('gradeRange').textContent = rangeText;
+
+        // 判级理由
+        document.getElementById('reason').textContent = d.grade_reason;
+        document.getElementById('time').textContent = d.created_at || '--';
+
+        // 图表
+        const now = new Date().toLocaleTimeString('zh-CN', {hour12: false});
+        const add = (chart, d1, d2) => {
+          chart.data.labels.push(now);
+          chart.data.datasets[0].data.push(d1);
+          if (d2 !== undefined) chart.data.datasets[1].data.push(d2);
+          if (chart.data.labels.length > 40) {
+            chart.data.labels.shift();
+            chart.data.datasets.forEach(ds => ds.data.shift());
+          }
+        };
+        add(chartTemp, d.temperature, d.humidity);
+        add(chartSmoke, d.smoke_raw);
+        chartTemp.update();
+        chartSmoke.update();
+
+      } catch(e) { console.error(e); }
+    }
+
+    refresh();
+    setInterval(refresh, 5000);
+  </script>
+</body>
+</html>

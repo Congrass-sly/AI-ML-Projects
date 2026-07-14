@@ -1,0 +1,8 @@
+# ==========================================
+# 项目依赖清单
+# 安装命令（使用清华镜像）：
+#   pip install -i https://pypi.tuna.tsinghua.edu.cn/simple fastapi uvicorn
+# ==========================================
+
+fastapi>=0.115.0     # Web 框架：提供路由、参数校验、自动生成 API 文档
+uvicorn>=0.30.0      # ASGI 服务器：运行 FastAPI 应用的 HTTP 服务器
